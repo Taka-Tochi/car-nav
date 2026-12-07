@@ -389,9 +389,10 @@
     }
     navigator.geolocation.watchPosition(function (p) {
       var c = p.coords;
-      note('');
+      if (S.gpsNote) { note(''); S.gpsNote = false; }
       onFix(c.latitude, c.longitude, c.speed, c.heading, c.accuracy, p.timestamp || now());
     }, function (err) {
+      S.gpsNote = true;
       if (err.code === 1) note('位置情報の使用が許可されていません（設定 → プライバシー → 位置情報サービス → Safari）');
       else note('現在地を取得できません。空が見える場所でお待ちください');
     }, { enableHighAccuracy: true, maximumAge: 0, timeout: 20000 });
@@ -1087,7 +1088,10 @@
     drawGauge(0, null);
     updateBand();
     loadPOI();
-    if (!TOKEN && !DEMO) note('config.js に Mapbox のトークンを入れると地図が表示されます');
+    if (!TOKEN && !DEMO) {
+      note(window.NAV_CONFIG ? 'config.js にトークンが入っていません。mapboxToken: "pk.…" の形で入れてください'
+        : 'config.js を読み込めませんでした。書き換えたときに " や , が消えていないか確認してください');
+    }
     if (SIM) { simTick(); setInterval(simTick, 1000); }
     else startGPS();
   }
