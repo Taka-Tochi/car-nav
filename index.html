@@ -9,7 +9,7 @@
 <meta name="format-detection" content="telephone=no">
 <title>ナビ</title>
 <link rel="stylesheet" href="lib/mapbox-gl.css">
-<link rel="stylesheet" href="nav.css?v=3">
+<link rel="stylesheet" href="nav.css?v=5">
 </head>
 <body>
 <div class="band">
@@ -39,6 +39,7 @@
       <button id="btnVoice">音声</button>
       <button id="btnPanel">一覧</button>
     </div>
+    <button id="btnHere" class="here hidden">現在地に戻る</button>
     <div class="attr">© Mapbox © OpenStreetMap</div>
     <div id="note" class="note hidden"></div>
   </div>
@@ -72,6 +73,6 @@
 <script src="lib/mapbox-gl.js"></script>
 <script src="config.js?v=3"></script>
 <script src="poi_data.js"></script>
-<script src="nav.js?v=4"></script>
+<script src="nav.js?v=5"></script>
 </body>
 </html>

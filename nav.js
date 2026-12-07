@@ -323,7 +323,8 @@
         layout: { 'text-field': name, 'text-font': F, 'text-size': 11, 'text-max-width': 8 },
         paint: { 'text-color': P.sub, 'text-halo-color': P.halo, 'text-halo-width': 1.2 } },
       { id: 'place-label', type: 'symbol', source: 's', 'source-layer': 'place_label',
-        filter: ['match', ['get', 'class'], ['settlement', 'settlement_subdivision'], true, false],
+        filter: ['all', ['match', ['get', 'class'], ['settlement', 'settlement_subdivision'], true, false],
+          ['==', ['to-number', name, -1], -1]],
         layout: { 'text-field': name, 'text-font': F, 'text-max-width': 7,
           'text-size': ['interpolate', ['linear'], ['get', 'symbolrank'], 1, 18, 9, 15, 16, 13, 18, 12] },
         paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2 } },
@@ -378,10 +379,24 @@
       var st = C.simStart || { lat: 33.5363, lon: 130.4787 };
       GL = new mapboxgl.Map({
         container: box, style: buildStyle(S.night), center: [st.lon, st.lat], zoom: 15,
-        interactive: false, attributionControl: false, fadeDuration: 0, antialias: false,
+        interactive: true, dragRotate: false, pitchWithRotate: false, touchPitch: false, boxZoom: false, keyboard: false,
+        attributionControl: false, fadeDuration: 0, antialias: false,
         renderWorldCopies: false, maxTileCacheSize: 60,
         localIdeographFontFamily: "'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo',sans-serif"
       });
+      GL.touchZoomRotate.disableRotation();
+      GL.on('move', function () { if (S.free || S.touching) placeCarOnMap(); });
+      GL.on('dragstart', function (e) { if (e.originalEvent) setFree(true); });
+      GL.on('zoomend', function (e) {
+        if (!e.originalEvent) return;
+        if (S.free) { setFree(true); return; }
+        S.zManual = Math.max(-6, Math.min(4, Math.round(GL.getZoom() + 1) - S.zAuto));
+        sset('zManual', S.zManual);
+        render(false);
+      });
+      box.addEventListener('touchstart', function () { S.touching = true; });
+      box.addEventListener('touchend', function (e) { if (!e.touches.length) { S.touching = false; } });
+      box.addEventListener('touchcancel', function () { S.touching = false; });
       GL.on('styleimagemissing', function (e) {
         var img = shieldImage(e.id);
         if (img && !GL.hasImage(e.id)) GL.addImage(e.id, img, { pixelRatio: 2 });
@@ -403,7 +418,22 @@
     note('日本式の地図を使えないため、標準の地図で表示しています：' + why);
     setTimeout(function () { note(''); }, 12000);
   }
+  function placeCarOnMap() {
+    if (!GL || S.lat == null) return;
+    var p = GL.project([S.lon, S.lat]), rot = S.hdg - GL.getBearing();
+    car.style.left = p.x + 'px'; car.style.top = p.y + 'px';
+    car.style.webkitTransform = 'rotate(' + rot + 'deg)'; car.style.transform = 'rotate(' + rot + 'deg)';
+  }
+  var freeTimer = null;
+  function setFree(on) {
+    S.free = on;
+    $('btnHere').className = on ? 'here' : 'here hidden';
+    clearTimeout(freeTimer);
+    if (on) freeTimer = setTimeout(function () { setFree(false); render(false); }, 30000);
+  }
   function renderGL(anim) {
+    if (S.free || S.touching) { placeCarOnMap(); glSources(); return; }
+    car.style.left = M.ax + 'px'; car.style.top = M.ay + 'px';
     var dur = anim ? Math.round(Math.min(1.5, Math.max(0.3, S.fixDt)) * 1000) : 0;
     GL.easeTo({
       center: [S.lon, S.lat], zoom: zoomNow() - 1, bearing: S.northUp ? 0 : S.hdg,
@@ -411,6 +441,9 @@
     });
     var carRot = S.northUp ? S.hdg : 0;
     car.style.webkitTransform = 'rotate(' + carRot + 'deg)'; car.style.transform = 'rotate(' + carRot + 'deg)';
+    glSources();
+  }
+  function glSources() {
     if (!GL.isStyleLoaded()) return;
     if (glRouteRef !== S.route) { glRouteRef = S.route; var rs = GL.getSource('route'); if (rs) rs.setData(routeGeo()); }
     var key = (S.route ? 'r' : '') + S.ahead.map(function (a) { return a.poi.id; }).join(',');
@@ -631,7 +664,7 @@
     var bear = S.spd > 2 ? '&bearings=' + Math.round(S.hdg) + ',60;' : '';
     var url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/' +
       S.lon.toFixed(6) + ',' + S.lat.toFixed(6) + ';' + dest.lon.toFixed(6) + ',' + dest.lat.toFixed(6) +
-      '?alternatives=false&geometries=polyline6&overview=full&steps=true&banner_instructions=true' +
+      '?alternatives=false&geometries=polyline6&overview=full&steps=true' +
       '&language=ja&annotations=distance,duration,maxspeed' + bear + '&access_token=' + encodeURIComponent(TOKEN);
     if (why === 'reroute') toast('ルートを再検索しています');
     request(url, function (err, j) {
@@ -673,10 +706,9 @@
         var st = r.legs[l].steps[s], m = st.maneuver || {};
         var idx = nearestFrom(coords, m.location[1], m.location[0], from);
         from = idx;
-        var banner = st.bannerInstructions && st.bannerInstructions[0] && st.bannerInstructions[0].primary;
         steps.push({
           idx: idx, type: m.type, mod: m.modifier || '', ins: m.instruction || '',
-          name: st.name || (banner && banner.text) || '', dests: st.destinations || '',
+          name: (st.name || '').replace(/\s*;\s*/g, '・'), dests: (st.destinations || '').replace(/\s*;\s*/g, '・'),
           la: m.location[1], lo: m.location[0], jn: ''
         });
       }
@@ -1214,9 +1246,10 @@
     document.body.className = (S.night ? 'night' : '') + (S.panel ? '' : ' nopanel');
   }
   function bind() {
-    $('zIn').onclick = function () { S.zManual = Math.min(3, S.zManual + 1); sset('zManual', S.zManual); render(false); };
-    $('zOut').onclick = function () { S.zManual = Math.max(-4, S.zManual - 1); sset('zManual', S.zManual); render(false); };
-    $('btnNorth').onclick = function () { S.northUp = !S.northUp; sset('northUp', S.northUp); syncButtons(); render(false); };
+    $('btnHere').onclick = function () { setFree(false); render(false); };
+    $('zIn').onclick = function () { if (GL && S.free) { GL.zoomIn(); setFree(true); return; } S.zManual = Math.min(3, S.zManual + 1); sset('zManual', S.zManual); render(false); };
+    $('zOut').onclick = function () { if (GL && S.free) { GL.zoomOut(); setFree(true); return; } S.zManual = Math.max(-4, S.zManual - 1); sset('zManual', S.zManual); render(false); };
+    $('btnNorth').onclick = function () { if (S.free) setFree(false); S.northUp = !S.northUp; sset('northUp', S.northUp); syncButtons(); render(false); };
     $('btnVoice').onclick = function () { S.voice = !S.voice; sset('voice', S.voice); syncButtons(); if (S.voice) speak('音声案内をオンにしました'); };
     $('btnPanel').onclick = function () { S.panel = !S.panel; sset('panel', S.panel); syncButtons(); mapResize(); renderPanel(true); };
     $('btnSearch').onclick = openSearch;
