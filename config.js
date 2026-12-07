@@ -1,7 +1,7 @@
 /* カーナビ画面の設定。ここだけ書き換えれば使えます。 */
 window.NAV_CONFIG = {
   // Mapbox のアクセストークン（pk. で始まるもの）。空のままだと地図は出ません。
-  mapboxToken: "",
+  mapboxToken: "pk.eyJ1Ijoid2luZ2FtZTU0NiIsImEiOiJjbXhkMWlkdWUxbjI0MzBvZ3kzNGgzYXRnIn0.6uoiMcFEb8UhOdTjSp9t_A",
 
   // 地図のスタイル（昼・夜）。日没後は自動で夜用に切り替わります。
   styleDay: "mapbox/navigation-day-v1",
