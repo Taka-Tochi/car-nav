@@ -142,6 +142,7 @@
   function whereText(st) {
     if (st.type === 'arrive' && S.route) return { main: S.route.dest.name, sub: '' };
     if (st.jn) return { main: st.jn, sub: /交差点$/.test(st.jn) ? '' : '交差点' };
+    if (st.bn) return { main: st.bn, sub: '' };
     if (st.dests) return { main: st.dests, sub: '方面' };
     if (st.name) return { main: st.name, sub: 'へ' };
     return { main: st.ins || actionText(st), sub: '' };
@@ -701,7 +702,7 @@
     var bear = S.spd > 2 ? '&bearings=' + Math.round(S.hdg) + ',60;' : '';
     var url = 'https://api.mapbox.com/directions/v5/mapbox/driving-traffic/' +
       S.lon.toFixed(6) + ',' + S.lat.toFixed(6) + ';' + dest.lon.toFixed(6) + ',' + dest.lat.toFixed(6) +
-      '?alternatives=false&geometries=polyline6&overview=full&steps=true' +
+      '?alternatives=false&geometries=polyline6&overview=full&steps=true&banner_instructions=true' +
       '&language=ja&annotations=distance,duration,maxspeed' + bear + '&access_token=' + encodeURIComponent(TOKEN);
     if (why === 'reroute') toast('ルートを再検索しています');
     request(url, function (err, j) {
@@ -743,12 +744,19 @@
         var st = r.legs[l].steps[s], m = st.maneuver || {};
         var idx = nearestFrom(coords, m.location[1], m.location[0], from);
         from = idx;
+        var bn = st.bannerInstructions && st.bannerInstructions[0] && st.bannerInstructions[0].primary;
         steps.push({
+          banner: bn && bn.text ? bn.text : '',
           idx: idx, type: m.type, mod: m.modifier || '', ins: m.instruction || '',
           name: (st.name || '').replace(/\s*;\s*/g, '・'), dests: (st.destinations || '').replace(/\s*;\s*/g, '・'),
           la: m.location[1], lo: m.location[0], jn: ''
         });
       }
+    }
+    // 案内板の文字は「その区間の終わりで曲がる場所」のものなので、次の曲がり角に付け替える
+    for (s = steps.length - 1; s >= 1; s--) {
+      var t = steps[s - 1].banner.replace(/\s*\/\s*[\d\/\s]+$/, '').replace(/\s*;\s*/g, '・');
+      if (t && !/です$/.test(t) && t !== steps[s].name && t !== steps[s].dests) steps[s].bn = t;
     }
     return { coords: coords, cum: cum, cdur: cdur, maxs: maxs, steps: steps, total: cum[n - 1], totalDur: cdur[n - 1] };
   }
@@ -878,7 +886,7 @@
     if (hit < 0 || hit + 1 <= said) return;
     spoken[key] = hit + 1;
     var w = whereText(st), act = actionText(st);
-    var where = st.jn ? st.jn + (w.sub ? '交差点' : '') + 'を' : (st.dests ? st.dests + '方面、' : '');
+    var where = st.jn ? st.jn + (w.sub ? '交差点' : '') + 'を' : st.bn ? st.bn + 'を' : (st.dests ? st.dests + '方面、' : '');
     speak(st.type === 'arrive' ? distWords(d) + '、目的地です' : distWords(d) + '、' + where + act + 'です');
   }
 
