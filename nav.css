@@ -58,6 +58,7 @@ button{-webkit-appearance:none;appearance:none;border:0;background:none;color:in
 .main{-webkit-flex:1;flex:1;display:-webkit-flex;display:flex;min-height:0}
 #map{-webkit-flex:1;flex:1;position:relative;overflow:hidden;background:#d6dcd3}
 body.night #map{background:#1c2430}
+#gl{position:absolute;left:0;top:0;right:0;bottom:0}
 #layer{position:absolute;left:0;top:0;width:1px;height:1px;-webkit-transform-origin:0 0;transform-origin:0 0}
 #layer img,#layer .gt{position:absolute;width:256px;height:256px;max-width:none}
 .gt{background:#dfe4dc;border-right:1px solid #cdd4ca;border-bottom:1px solid #cdd4ca}

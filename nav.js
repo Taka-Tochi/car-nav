@@ -228,8 +228,184 @@
     M.tiles = {};
   }
 
+  /* ---------- 日本式の地図（ベクター描画） ---------- */
+  var GL = null, glRouteRef = null, glPoiKey = '';
+  var ROAD = {
+    minor: ['street', 'street_limited', 'service', 'tertiary', 'tertiary_link', 'roundabout', 'mini_roundabout'],
+    pref: ['secondary', 'secondary_link', 'primary', 'primary_link'],
+    trunk: ['trunk', 'trunk_link'],
+    motorway: ['motorway', 'motorway_link']
+  };
+  function palette(night) {
+    var rc = C.roadColors || {};
+    return night ? {
+      bg: '#1e2530', water: '#2b3f57', park: '#24332a', building: '#2b323d',
+      minor: '#4a5463', minorCase: '#1a2029', label: '#d8dde4', halo: '#1e2530', sub: '#9aa4b0',
+      pref: rc.prefNight || '#3f8f4c', trunk: rc.trunkNight || '#b8443b', motorway: rc.motorwayNight || '#3b62a8',
+      caseDark: '#11161d', route: C.routeColorNight || '#c27cf0'
+    } : {
+      bg: '#f3f0e8', water: '#a9cce8', park: '#d5e8c6', building: '#e2dcd0',
+      minor: '#ffffff', minorCase: '#cfc8ba', label: '#333333', halo: '#ffffff', sub: '#6b6b6b',
+      pref: rc.pref || '#52b25a', trunk: rc.trunk || '#e0493c', motorway: rc.motorway || '#3b6fc4',
+      caseDark: '#7d7466', route: C.routeColor || '#9a3fd6'
+    };
+  }
+  function zw(a, b, c) { return ['interpolate', ['exponential', 1.6], ['zoom'], 10, a, 14, b, 18, c]; }
+  function classIn(list) { return ['match', ['get', 'class'], list, true, false]; }
+  function routeGeo() {
+    var r = S.route, coords = [];
+    if (r) for (var i = 0; i < r.coords.length; i++) coords.push([r.coords[i][1], r.coords[i][0]]);
+    return { type: 'FeatureCollection', features: coords.length > 1 ? [{ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: coords } }] : [] };
+  }
+  function poiGeo() {
+    var f = [], i, P = palette(S.night);
+    var col = { michi: '#2e7d4f', sa: '#2f5fa8', pa: '#5b85c2', ic: '#d9b13b', dest: '#e0584c' };
+    for (i = 0; i < S.ahead.length; i++) {
+      var p = S.ahead[i].poi;
+      f.push({ type: 'Feature', properties: { c: col[p.t], l: p.t === 'michi' ? '駅' : TYPE_LABEL[p.t], tc: p.t === 'ic' ? '#1b1b1b' : '#ffffff' },
+        geometry: { type: 'Point', coordinates: [p.lo, p.la] } });
+    }
+    if (S.route) f.push({ type: 'Feature', properties: { c: col.dest, l: '着', tc: '#ffffff' },
+      geometry: { type: 'Point', coordinates: [S.route.dest.lon, S.route.dest.lat] } });
+    return { type: 'FeatureCollection', features: f };
+  }
+  function buildStyle(night) {
+    var P = palette(night), F = ['DIN Offc Pro Medium', 'Arial Unicode MS Regular'];
+    var name = ['coalesce', ['get', 'name_ja'], ['get', 'name']];
+    var L = [
+      { id: 'bg', type: 'background', paint: { 'background-color': P.bg } },
+      { id: 'park', type: 'fill', source: 's', 'source-layer': 'landuse',
+        filter: ['match', ['get', 'class'], ['park', 'grass', 'wood', 'scrub', 'cemetery', 'pitch', 'agriculture'], true, false],
+        paint: { 'fill-color': P.park, 'fill-opacity': 0.8 } },
+      { id: 'water', type: 'fill', source: 's', 'source-layer': 'water', paint: { 'fill-color': P.water } },
+      { id: 'building', type: 'fill', source: 's', 'source-layer': 'building', minzoom: 15, paint: { 'fill-color': P.building } }
+    ];
+    var groups = [
+      { k: 'minor', min: 12, w: [0.5, 3, 16], fill: P.minor, cas: P.minorCase },
+      { k: 'pref', min: 9, w: [1, 5, 20], fill: P.pref, cas: P.caseDark },
+      { k: 'trunk', min: 8, w: [1.4, 6, 22], fill: P.trunk, cas: P.caseDark },
+      { k: 'motorway', min: 7, w: [1.6, 6.5, 24], fill: P.motorway, cas: P.caseDark }
+    ], g;
+    for (g = 0; g < groups.length; g++) {
+      var G = groups[g];
+      L.push({ id: 'case-' + G.k, type: 'line', source: 's', 'source-layer': 'road', minzoom: G.min, filter: classIn(ROAD[G.k]),
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': G.cas, 'line-width': zw(G.w[0] + 1, G.w[1] + 2, G.w[2] + 3) } });
+    }
+    for (g = 0; g < groups.length; g++) {
+      var H = groups[g];
+      L.push({ id: 'road-' + H.k, type: 'line', source: 's', 'source-layer': 'road', minzoom: H.min, filter: classIn(ROAD[H.k]),
+        layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': H.fill, 'line-width': zw(H.w[0], H.w[1], H.w[2]),
+          'line-opacity': ['match', ['get', 'structure'], 'tunnel', 0.45, 1] } });
+    }
+    L.push(
+      { id: 'route-case', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': '#ffffff', 'line-width': zw(7, 11, 20), 'line-opacity': 0.9 } },
+      { id: 'route', type: 'line', source: 'route', layout: { 'line-join': 'round', 'line-cap': 'round' },
+        paint: { 'line-color': P.route, 'line-width': zw(4, 7, 14) } },
+      { id: 'road-label', type: 'symbol', source: 's', 'source-layer': 'road', minzoom: 13,
+        filter: classIn(ROAD.minor.concat(ROAD.pref, ROAD.trunk, ROAD.motorway)),
+        layout: { 'symbol-placement': 'line', 'text-field': name, 'text-font': F, 'text-size': 12, 'symbol-spacing': 300,
+          'text-max-angle': 30, 'text-pitch-alignment': 'viewport' },
+        paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 1.5 } },
+      { id: 'shield', type: 'symbol', source: 's', 'source-layer': 'road', minzoom: 10,
+        filter: ['all', ['has', 'ref'], ['<=', ['get', 'reflen'], 3], classIn(ROAD.pref.concat(ROAD.trunk))],
+        layout: { 'symbol-placement': 'line', 'symbol-spacing': 350,
+          'icon-image': ['concat', ['match', ['get', 'class'], ROAD.trunk, 'sh-k-', 'sh-p-'], ['to-string', ['get', 'reflen']]],
+          'icon-rotation-alignment': 'viewport', 'text-rotation-alignment': 'viewport',
+          'text-field': ['get', 'ref'], 'text-font': F, 'text-size': 11,
+          'text-offset': ['match', ['get', 'class'], ROAD.trunk, ['literal', [0, -0.15]], ['literal', [0, 0]]] },
+        paint: { 'text-color': '#ffffff' } },
+      { id: 'poi-label', type: 'symbol', source: 's', 'source-layer': 'poi_label', minzoom: 15,
+        filter: ['<=', ['get', 'filterrank'], 2],
+        layout: { 'text-field': name, 'text-font': F, 'text-size': 11, 'text-max-width': 8 },
+        paint: { 'text-color': P.sub, 'text-halo-color': P.halo, 'text-halo-width': 1.2 } },
+      { id: 'place-label', type: 'symbol', source: 's', 'source-layer': 'place_label',
+        filter: ['match', ['get', 'class'], ['settlement', 'settlement_subdivision'], true, false],
+        layout: { 'text-field': name, 'text-font': F, 'text-max-width': 7,
+          'text-size': ['interpolate', ['linear'], ['get', 'symbolrank'], 1, 18, 9, 15, 16, 13, 18, 12] },
+        paint: { 'text-color': P.label, 'text-halo-color': P.halo, 'text-halo-width': 2 } },
+      { id: 'poi-dot', type: 'circle', source: 'pois',
+        paint: { 'circle-radius': 12, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 } },
+      { id: 'poi-text', type: 'symbol', source: 'pois',
+        layout: { 'text-field': ['get', 'l'], 'text-font': F, 'text-size': 10, 'text-allow-overlap': true, 'text-ignore-placement': true },
+        paint: { 'text-color': ['get', 'tc'] } }
+    );
+    return {
+      version: 8,
+      glyphs: 'mapbox://fonts/mapbox/{fontstack}/{range}.pbf',
+      sources: {
+        s: { type: 'vector', url: 'mapbox://mapbox.mapbox-streets-v8' },
+        route: { type: 'geojson', data: routeGeo() },
+        pois: { type: 'geojson', data: poiGeo() }
+      },
+      layers: L
+    };
+  }
+  function shieldImage(id) {
+    var m = /^sh-([kp])-(\d)$/.exec(id);
+    if (!m) return null;
+    var len = +m[2], w = len <= 1 ? 22 : len === 2 ? 26 : 32, h = 21, r = 2;
+    var cv = document.createElement('canvas'); cv.width = w * r; cv.height = h * r;
+    var c = cv.getContext('2d'); c.scale(r, r);
+    c.beginPath();
+    if (m[1] === 'k') {
+      c.moveTo(5, 1.5); c.lineTo(w - 5, 1.5);
+      c.quadraticCurveTo(w - 1, 1.5, w - 1.5, 6);
+      c.quadraticCurveTo(w * 0.78, h - 2, w / 2, h - 1);
+      c.quadraticCurveTo(w * 0.22, h - 2, 1.5, 6);
+      c.quadraticCurveTo(1, 1.5, 5, 1.5);
+    } else {
+      c.moveTo(5, 1.5); c.lineTo(w - 5, 1.5); c.lineTo(w - 1.2, h / 2); c.lineTo(w - 5, h - 1.5);
+      c.lineTo(5, h - 1.5); c.lineTo(1.2, h / 2);
+    }
+    c.closePath();
+    c.fillStyle = '#1f55a8'; c.fill();
+    c.lineWidth = 1.5; c.strokeStyle = '#ffffff'; c.stroke();
+    return { width: w * r, height: h * r, data: new Uint8Array(c.getImageData(0, 0, w * r, h * r).data.buffer) };
+  }
+  function initGL() {
+    if (!TOKEN || C.mapEngine === 'raster' || !window.mapboxgl || !mapboxgl.supported || !mapboxgl.supported()) return;
+    try {
+      var box = document.createElement('div');
+      box.id = 'gl';
+      mapEl.insertBefore(box, mapEl.firstChild);
+      mapboxgl.accessToken = TOKEN;
+      var st = C.simStart || { lat: 33.5363, lon: 130.4787 };
+      GL = new mapboxgl.Map({
+        container: box, style: buildStyle(S.night), center: [st.lon, st.lat], zoom: 15,
+        interactive: false, attributionControl: false, fadeDuration: 0, antialias: false,
+        renderWorldCopies: false, maxTileCacheSize: 60,
+        localIdeographFontFamily: "'Hiragino Sans','Hiragino Kaku Gothic ProN','Yu Gothic UI','Meiryo',sans-serif"
+      });
+      GL.on('styleimagemissing', function (e) {
+        var img = shieldImage(e.id);
+        if (img && !GL.hasImage(e.id)) GL.addImage(e.id, img, { pixelRatio: 2 });
+      });
+      GL.on('error', function (e) {
+        if (e && e.error && /40[13]/.test(String(e.error.status || e.error.message))) note('地図データを取得できません。トークンを確認してください');
+      });
+      layer.style.display = 'none';
+    } catch (err) { GL = null; layer.style.display = ''; }
+  }
+  function renderGL(anim) {
+    var dur = anim ? Math.round(Math.min(1.5, Math.max(0.3, S.fixDt)) * 1000) : 0;
+    GL.easeTo({
+      center: [S.lon, S.lat], zoom: zoomNow() - 1, bearing: S.northUp ? 0 : S.hdg,
+      offset: [0, Math.round(M.ay - M.H / 2)], duration: dur, easing: function (t) { return t; }
+    });
+    var carRot = S.northUp ? S.hdg : 0;
+    car.style.webkitTransform = 'rotate(' + carRot + 'deg)'; car.style.transform = 'rotate(' + carRot + 'deg)';
+    if (!GL.isStyleLoaded()) return;
+    if (glRouteRef !== S.route) { glRouteRef = S.route; var rs = GL.getSource('route'); if (rs) rs.setData(routeGeo()); }
+    var key = (S.route ? 'r' : '') + S.ahead.map(function (a) { return a.poi.id; }).join(',');
+    if (key !== glPoiKey) { glPoiKey = key; var ps = GL.getSource('pois'); if (ps) ps.setData(poiGeo()); }
+  }
+
   function render(anim) {
     if (S.lat == null || !M.W) return;
+    if (GL) { renderGL(anim); return; }
     var z = zoomNow(), style = styleNow();
     var px = wx(S.lon, z), py = wy(S.lat, z);
     if (z !== M.z || style !== M.style || Math.abs(px - M.ox) > 20000 || Math.abs(py - M.oy) > 20000) {
