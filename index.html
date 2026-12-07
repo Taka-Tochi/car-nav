@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="ナビ">
+<meta name="format-detection" content="telephone=no">
+<title>ナビ</title>
+<link rel="stylesheet" href="nav.css">
+</head>
+<body>
+<div class="band">
+  <div class="b-clock">
+    <div class="ymd" id="ymd"></div>
+    <div class="clock"><span class="hm" id="hm">--:--</span><span class="ss" id="ss"></span></div>
+  </div>
+  <div class="b-mid">
+    <div class="place" id="place">現在地を取得しています</div>
+    <div class="guide" id="guide"></div>
+  </div>
+  <div class="b-speed">
+    <svg id="gauge" viewBox="0 0 200 150" width="200" height="150"></svg>
+    <div class="spd"><span class="num" id="spd">--</span><small>km/h</small></div>
+    <div class="limit" id="limit"></div>
+    <div class="gps" id="gps">GPS 受信待ち</div>
+  </div>
+</div>
+<div class="main">
+  <div id="map">
+    <div id="layer"></div>
+    <div id="car"></div>
+    <div class="mapbtns">
+      <button id="zIn" aria-label="拡大">＋</button>
+      <button id="zOut" aria-label="縮小">－</button>
+      <button id="btnNorth">進行方向</button>
+      <button id="btnVoice">音声</button>
+      <button id="btnPanel">一覧</button>
+    </div>
+    <div class="attr">© Mapbox © OpenStreetMap</div>
+    <div id="note" class="note hidden"></div>
+  </div>
+  <div id="panel">
+    <div class="tabs">
+      <button data-tab="poi" class="on">施設</button>
+      <button data-tab="route">ルート</button>
+      <button id="btnSearch" class="go">目的地</button>
+    </div>
+    <div class="filters" id="filters">
+      <button data-f="all" class="on">すべて</button>
+      <button data-f="michi">道の駅</button>
+      <button data-f="sapa">SA・PA</button>
+      <button data-f="ic">IC</button>
+    </div>
+    <div class="plist" id="plist"></div>
+  </div>
+</div>
+
+<div id="search" class="overlay hidden">
+  <div class="s-head">
+    <input id="q" type="search" placeholder="施設名・住所で探す" autocomplete="off" autocorrect="off">
+    <button id="sClose">閉じる</button>
+  </div>
+  <div class="s-quick" id="sQuick"></div>
+  <div class="s-list" id="sList"></div>
+</div>
+<div id="sheet" class="sheet hidden"></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="config.js"></script>
+<script src="poi_data.js"></script>
+<script src="nav.js"></script>
+</body>
+</html>
