@@ -220,6 +220,7 @@
     M.W = mapEl.offsetWidth; M.H = mapEl.offsetHeight;
     M.ax = Math.round(M.W / 2); M.ay = Math.round(M.H * (C.carAnchorY || 0.72));
     car.style.left = M.ax + 'px'; car.style.top = M.ay + 'px';
+    if (GL) GL.resize();
     render(false);
   }
   function zoomNow() { return Math.max(10, Math.min(18, S.zAuto + S.zManual)); }
@@ -314,7 +315,7 @@
         layout: { 'symbol-placement': 'line', 'symbol-spacing': 350,
           'icon-image': ['concat', ['match', ['get', 'class'], ROAD.trunk, 'sh-k-', 'sh-p-'], ['to-string', ['get', 'reflen']]],
           'icon-rotation-alignment': 'viewport', 'text-rotation-alignment': 'viewport',
-          'text-field': ['get', 'ref'], 'text-font': F, 'text-size': 11,
+          'text-field': ['get', 'ref'], 'text-font': F, 'text-size': 12.5,
           'text-offset': ['match', ['get', 'class'], ROAD.trunk, ['literal', [0, -0.15]], ['literal', [0, 0]]] },
         paint: { 'text-color': '#ffffff' } },
       { id: 'poi-label', type: 'symbol', source: 's', 'source-layer': 'poi_label', minzoom: 15,
@@ -346,7 +347,7 @@
   function shieldImage(id) {
     var m = /^sh-([kp])-(\d)$/.exec(id);
     if (!m) return null;
-    var len = +m[2], w = len <= 1 ? 22 : len === 2 ? 26 : 32, h = 21, r = 2;
+    var len = +m[2], w = len <= 1 ? 26 : len === 2 ? 30 : 37, h = 24, r = 2;
     var cv = document.createElement('canvas'); cv.width = w * r; cv.height = h * r;
     var c = cv.getContext('2d'); c.scale(r, r);
     c.beginPath();
@@ -366,7 +367,9 @@
     return { width: w * r, height: h * r, data: new Uint8Array(c.getImageData(0, 0, w * r, h * r).data.buffer) };
   }
   function initGL() {
-    if (!TOKEN || C.mapEngine === 'raster' || !window.mapboxgl || !mapboxgl.supported || !mapboxgl.supported()) return;
+    if (!TOKEN || C.mapEngine === 'raster') return;
+    if (!window.mapboxgl) { glFail('lib/mapbox-gl.js を読み込めません'); return; }
+    if (mapboxgl.supported && !mapboxgl.supported()) glWarn = '（端末の判定は非対応ですが、試しに表示しています）';
     try {
       var box = document.createElement('div');
       box.id = 'gl';
@@ -384,10 +387,21 @@
         if (img && !GL.hasImage(e.id)) GL.addImage(e.id, img, { pixelRatio: 2 });
       });
       GL.on('error', function (e) {
+        if (window.console && e && e.error) console.warn('map: ' + (e.error.message || e.error));
         if (e && e.error && /40[13]/.test(String(e.error.status || e.error.message))) note('地図データを取得できません。トークンを確認してください');
       });
       layer.style.display = 'none';
-    } catch (err) { GL = null; layer.style.display = ''; }
+    } catch (err) {
+      GL = null; layer.style.display = '';
+      var b = $('gl'); if (b) mapEl.removeChild(b);
+      glFail(String(err && err.message || err));
+    }
+    if (GL && glWarn) toast('日本式の地図' + glWarn, 6000);
+  }
+  var glWarn = '';
+  function glFail(why) {
+    note('日本式の地図を使えないため、標準の地図で表示しています：' + why);
+    setTimeout(function () { note(''); }, 12000);
   }
   function renderGL(anim) {
     var dur = anim ? Math.round(Math.min(1.5, Math.max(0.3, S.fixDt)) * 1000) : 0;
@@ -526,6 +540,7 @@
     if (night !== S.night) {
       S.night = night;
       syncButtons();
+      if (GL) { GL.setStyle(buildStyle(night)); glRouteRef = S.route; glPoiKey = ''; }
       render(false);
     }
   }
@@ -1260,6 +1275,7 @@
     setTimeout(function () { tickClock(); setInterval(tickClock, 1000); }, 1000 - (now() % 1000));
     setInterval(checkNight, 60000);
     setInterval(function () { renderPanel(false); }, 5000);
+    initGL();
     mapResize();
     drawGauge(0, null);
     updateBand();
