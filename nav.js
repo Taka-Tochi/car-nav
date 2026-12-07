@@ -63,7 +63,7 @@
     function fin(err, j) { if (done) return; done = true; cb(err, j); }
     x.open(body ? 'POST' : 'GET', url, true);
     if (body) x.setRequestHeader('Content-Type', 'application/x-www-form-urlencoded');
-    x.timeout = body ? 60000 : 15000;
+    x.timeout = body ? 90000 : 15000;
     x.onreadystatechange = function () {
       if (x.readyState !== 4) return;
       if (x.status >= 200 && x.status < 300) {
@@ -318,10 +318,12 @@
           'text-field': ['get', 'ref'], 'text-font': F, 'text-size': 12.5,
           'text-offset': ['match', ['get', 'class'], ROAD.trunk, ['literal', [0, -0.15]], ['literal', [0, 0]]] },
         paint: { 'text-color': '#ffffff' } },
-      { id: 'poi-label', type: 'symbol', source: 's', 'source-layer': 'poi_label', minzoom: 15,
-        filter: ['<=', ['get', 'filterrank'], 2],
-        layout: { 'text-field': name, 'text-font': F, 'text-size': 11, 'text-max-width': 8 },
-        paint: { 'text-color': P.sub, 'text-halo-color': P.halo, 'text-halo-width': 1.2 } },
+      { id: 'poi-major', type: 'symbol', source: 's', 'source-layer': 'poi_label', minzoom: 13.5, maxzoom: 15,
+        filter: ['any', ['==', ['get', 'class'], 'food_and_drink_stores'], ['==', ['get', 'maki'], 'fuel']],
+        layout: poiLayout(F, name), paint: poiPaint(P) },
+      { id: 'poi-all', type: 'symbol', source: 's', 'source-layer': 'poi_label', minzoom: 15,
+        filter: ['<=', ['get', 'filterrank'], 3],
+        layout: poiLayout(F, name), paint: poiPaint(P) },
       { id: 'place-label', type: 'symbol', source: 's', 'source-layer': 'place_label',
         filter: ['all', ['match', ['get', 'class'], ['settlement', 'settlement_subdivision'], true, false],
           ['==', ['to-number', name, -1], -1]],
@@ -344,6 +346,41 @@
       },
       layers: L
     };
+  }
+  var POI_GROUP = {
+    food: ['🍴', '#e8710a'], conv: ['🏪', '#1a73e8'], shop: ['🛍️', '#5e6ad2'], fuel: ['⛽', '#00897b'],
+    parking: ['P', '#3b6fc4'], med: ['🏥', '#d93025'], edu: ['🏫', '#8d6e63'], hotel: ['🛏️', '#c2185b'],
+    bank: ['🏦', '#5f6368'], gov: ['🏛️', '#5f6368'], park: ['🌳', '#188038'], shrine: ['⛩️', '#795548'],
+    rail: ['🚉', '#3949ab'], other: ['•', '#757575']
+  };
+  function poiGroupExpr() {
+    return ['match', ['get', 'maki'],
+      'fuel', 'fuel', 'parking', 'parking', ['rail', 'rail-metro', 'rail-light'], 'rail', ['bank'], 'bank',
+      ['match', ['get', 'class'],
+        'food_and_drink', 'food', 'food_and_drink_stores', 'conv', 'store_like', 'shop', 'medical', 'med',
+        'education', 'edu', 'lodging', 'hotel', 'commercial_services', 'bank', 'public_facility', 'gov',
+        'park_like', 'park', 'religion', 'shrine', 'other']];
+  }
+  function poiLayout(F, name) {
+    return { 'icon-image': ['concat', 'pi-', poiGroupExpr()], 'icon-size': 1,
+      'text-field': name, 'text-font': F, 'text-size': 11, 'text-anchor': 'left', 'text-offset': [1.1, 0],
+      'text-max-width': 8, 'text-optional': true, 'text-justify': 'left' };
+  }
+  function poiPaint(P) {
+    return { 'text-color': S.night ? '#cfd6de' : '#4a4a4a', 'text-halo-color': P.halo, 'text-halo-width': 1.3 };
+  }
+  function poiImage(id) {
+    var m = /^pi-(\w+)$/.exec(id), g = m && POI_GROUP[m[1]];
+    if (!g) return null;
+    var w = 22, r = 2, cv = document.createElement('canvas'); cv.width = w * r; cv.height = w * r;
+    var c = cv.getContext('2d'); c.scale(r, r);
+    c.beginPath(); c.arc(w / 2, w / 2, w / 2 - 1.5, 0, Math.PI * 2);
+    c.fillStyle = g[0] === 'P' || g[0] === '•' ? g[1] : '#ffffff'; c.fill();
+    c.lineWidth = 2; c.strokeStyle = g[0] === 'P' || g[0] === '•' ? '#ffffff' : g[1]; c.stroke();
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    if (g[0] === 'P') { c.fillStyle = '#ffffff'; c.font = 'bold 13px Helvetica, Arial, sans-serif'; c.fillText('P', w / 2, w / 2 + 1); }
+    else if (g[0] !== '•') { c.font = '12px "Apple Color Emoji", "Segoe UI Emoji", sans-serif'; c.fillText(g[0], w / 2, w / 2 + 1); }
+    return { width: w * r, height: w * r, data: new Uint8Array(c.getImageData(0, 0, w * r, w * r).data.buffer) };
   }
   function shieldImage(id) {
     var m = /^sh-([kp])-(\d)$/.exec(id);
@@ -398,7 +435,7 @@
       box.addEventListener('touchend', function (e) { if (!e.touches.length) { S.touching = false; } });
       box.addEventListener('touchcancel', function () { S.touching = false; });
       GL.on('styleimagemissing', function (e) {
-        var img = shieldImage(e.id);
+        var img = shieldImage(e.id) || poiImage(e.id);
         if (img && !GL.hasImage(e.id)) GL.addImage(e.id, img, { pixelRatio: 2 });
       });
       GL.on('error', function (e) {
@@ -935,26 +972,47 @@
     for (i = 0; i < out.length; i++) { out[i].la = +out[i].la.toFixed(5); out[i].lo = +out[i].lo.toFixed(5); delete out[i].k; }
     return out;
   }
-  function loadPOI() {
+  var OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+  function overpass(q, cb, i) {
+    i = i || 0;
+    request(OVERPASS[i], function (err, j) {
+      if ((err || !j || !j.elements) && i + 1 < OVERPASS.length) { overpass(q, cb, i + 1); return; }
+      cb(err || (!j || !j.elements ? new Error('応答なし') : null), j);
+    }, 'data=' + encodeURIComponent(q));
+  }
+  function loadPOI(force) {
     if (DEMO) { S.pois = demoPOI(); return; }
     if (window.NAV_POI && window.NAV_POI.length) { S.pois = window.NAV_POI; return; }
     var cache = sget('poi', null);
     if (cache && cache.list && cache.list.length) S.pois = cache.list;
-    if (cache && now() - cache.at < 30 * 86400000) return;
+    if (!force && cache && cache.list && cache.list.length && now() - cache.at < 30 * 86400000) return;
     var b = C.poiBBox || [30.9, 129.4, 34.3, 132.1], bb = '(' + b.join(',') + ')';
-    var q = '[out:json][timeout:90];(' +
-      'nwr["name"~"^道の駅"]' + bb + ';' +
-      'nwr["highway"="services"]' + bb + ';' +
-      'nwr["highway"="rest_area"]["name"]' + bb + ';' +
-      'node["highway"="motorway_junction"]["name"]' + bb + ';' +
-      ');out center tags;';
-    request('https://overpass-api.de/api/interpreter', function (err, j) {
-      if (err || !j || !j.elements) { if (!S.pois.length) toast('施設データを読み込めませんでした。通信のある場所で開き直してください', 5000); return; }
-      S.pois = normalizeOSM(j.elements);
-      sset('poi', { at: now(), list: S.pois });
-      if (S.route) S.route.along = poisAlong(S.route);
-      updateAhead(); renderPanel(true);
-    }, 'data=' + encodeURIComponent(q));
+    var parts = [
+      'nwr["name"~"^道の駅"]' + bb + ';',
+      'nwr["highway"="services"]' + bb + ';nwr["highway"="rest_area"]["name"]' + bb + ';',
+      'node["highway"="motorway_junction"]["name"]' + bb + ';'
+    ];
+    var all = [], left = parts.length, failed = [];
+    S.poiState = 'loading'; renderPanel(true);
+    for (var k = 0; k < parts.length; k++) (function (k) {
+      setTimeout(function () {
+        overpass('[out:json][timeout:60];(' + parts[k] + ');out center tags;', function (err, j) {
+          if (err) failed.push(err.message); else all = all.concat(j.elements);
+          if (--left) return;
+          if (all.length) {
+            S.pois = normalizeOSM(all);
+            sset('poi', { at: failed.length ? now() - 29 * 86400000 : now(), list: S.pois });
+            S.poiState = 'ok';
+            if (S.route) S.route.along = poisAlong(S.route);
+            updateAhead();
+          } else if (!S.pois.length) {
+            S.poiState = 'error:' + failed[0];
+          }
+          renderPanel(true);
+        });
+      }, k * 1500);
+    })(k);
   }
 
   function poisAlong(r) {
@@ -1054,7 +1112,10 @@
     var html = '', i;
     if (S.tab === 'poi') {
       if (!S.ahead.length) {
-        html = '<div class="empty">' + (S.pois.length ? 'この先 ' + (C.aheadMaxKm || 80) + 'km 以内に該当する施設はありません' : '施設データを読み込んでいます') + '</div>';
+        var st = S.poiState || '';
+        html = '<div class="empty">' + (S.pois.length ? 'この先 ' + (C.aheadMaxKm || 80) + 'km 以内に該当する施設はありません'
+          : st.indexOf('error:') === 0 ? '施設データを読み込めませんでした（' + esc(st.slice(6)) + '）。<br>PCで tools/build_poi.py を実行して poi_data.js をアップロードすると確実です。<br><button data-act="poiretry">もう一度読み込む</button>'
+          : '施設データを読み込んでいます（初回は1分ほどかかります）') + '</div>';
       }
       for (i = 0; i < S.ahead.length; i++) {
         var a = S.ahead[i], d = fmtDist(a.dist), at = new Date(t + a.dur * 1000);
@@ -1283,6 +1344,7 @@
       if (!el || el === pl) return;
       var act = el.getAttribute('data-act');
       if (act === 'search') { openSearch(); return; }
+      if (act === 'poiretry') { loadPOI(true); return; }
       if (act === 'end') { endRoute('案内を終了しました'); return; }
       var a = S.ahead[+el.getAttribute('data-i')];
       if (a) {
